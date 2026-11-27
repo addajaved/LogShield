@@ -4,13 +4,14 @@ import hashlib
 import secrets
 import hmac
 import re
+import csv
 from pathlib import Path
 from datetime import datetime, timedelta
 from contextlib import contextmanager
 
 # ============================================================
 # NEXUS | CYBER LOGIN PORTAL
-# Light, readable UI designed to match LOGSHIELD v5
+# Login events are saved in SQLite AND sample_logs.csv.
 # ============================================================
 
 st.set_page_config(
@@ -22,124 +23,35 @@ st.set_page_config(
 
 APP_DIR = Path(__file__).resolve().parent
 DB_PATH = APP_DIR / "logshield.db"
+CSV_LOG_PATH = APP_DIR / "sample_logs.csv"
+
 PBKDF2_ITERATIONS = 310_000
 MAX_FAILED_ATTEMPTS = 5
 LOCK_MINUTES = 5
 
-# --------------------------- STYLE ---------------------------
-
 st.markdown("""
 <style>
-:root {
-    --nx-primary: #2563eb;
-    --nx-primary-dark: #1d4ed8;
-    --nx-ink: #172033;
-    --nx-muted: #64748b;
-    --nx-line: #dbe3ee;
-    --nx-panel: #ffffff;
-    --nx-soft: #f3f6fb;
-    --nx-green: #15803d;
-}
-.stApp {
-    background: #f5f7fb;
-    color: var(--nx-ink);
-}
-[data-testid="stHeader"] { background: rgba(245,247,251,.92); }
-[data-testid="stAppViewContainer"] { background: #f5f7fb; }
-.block-container { padding-top: 1.7rem; padding-bottom: 2.5rem; max-width: 1180px; }
-h1, h2, h3, h4, p, label, span, div { color: inherit; }
-.nx-brand {
-    text-align: center;
-    font-size: 46px;
-    line-height: 1.1;
-    letter-spacing: 8px;
-    font-weight: 900;
-    color: #1d4ed8;
-    margin: 5px 0 2px 0;
-}
-.nx-subtitle {
-    text-align: center;
-    color: #64748b;
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 2px;
-    margin-bottom: 24px;
-}
-.nx-card {
-    background: #ffffff;
-    border: 1px solid #dbe3ee;
-    border-radius: 16px;
-    padding: 22px;
-    box-shadow: 0 5px 18px rgba(15, 23, 42, .045);
-}
-.nx-hero {
-    background: linear-gradient(115deg, #eaf1ff, #f8fbff);
-    border: 1px solid #d6e3ff;
-    border-radius: 18px;
-    padding: 22px 25px;
-    margin-bottom: 18px;
-}
-.nx-hero h2 { color: #173b80; margin: 0 0 5px 0; }
-.nx-hero p { color: #52627a; margin: 0; }
-.nx-kicker {
-    color: #2563eb;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 1.5px;
-}
-div[data-baseweb="input"] > div,
-div[data-baseweb="textarea"] > div {
-    background: #ffffff !important;
-    border: 1px solid #cbd5e1 !important;
-    border-radius: 9px !important;
-}
-input, textarea {
-    color: #172033 !important;
-    -webkit-text-fill-color: #172033 !important;
-}
-input::placeholder, textarea::placeholder {
-    color: #94a3b8 !important;
-    -webkit-text-fill-color: #94a3b8 !important;
-}
-div[data-baseweb="select"] > div {
-    background: #ffffff !important;
-    border-color: #cbd5e1 !important;
-    color: #172033 !important;
-}
-.stButton > button, .stFormSubmitButton > button {
-    background: #2563eb !important;
-    color: #ffffff !important;
-    border: 1px solid #2563eb !important;
-    border-radius: 9px !important;
-    min-height: 42px;
-    font-weight: 700 !important;
-}
-.stButton > button:hover, .stFormSubmitButton > button:hover {
-    background: #1d4ed8 !important;
-    border-color: #1d4ed8 !important;
-}
-.stButton > button p, .stFormSubmitButton > button p { color: #ffffff !important; }
-.stTabs [data-baseweb="tab"] { color: #475569 !important; font-weight: 650; }
-.stTabs [aria-selected="true"] { color: #1d4ed8 !important; }
-[data-testid="stMetric"] {
-    background: #ffffff;
-    border: 1px solid #dbe3ee;
-    border-radius: 13px;
-    padding: 13px 15px;
-}
-[data-testid="stDataFrame"] {
-    border: 1px solid #dbe3ee;
-    border-radius: 10px;
-}
-hr { border-color: #dbe3ee !important; }
-.nx-footer {
-    text-align: center;
-    color: #94a3b8;
-    font-size: 12px;
-    padding-top: 10px;
-}
+:root { --nx-primary:#2563eb; --nx-ink:#172033; --nx-muted:#64748b; }
+.stApp { background:#f5f7fb; color:var(--nx-ink); }
+[data-testid="stHeader"], [data-testid="stAppViewContainer"] { background:#f5f7fb; }
+.block-container { padding-top:1.7rem; padding-bottom:2.5rem; max-width:1180px; }
+.nx-brand { text-align:center; font-size:46px; letter-spacing:8px; font-weight:900; color:#1d4ed8; margin:5px 0 2px; }
+.nx-subtitle { text-align:center; color:#64748b; font-size:13px; font-weight:700; letter-spacing:2px; margin-bottom:24px; }
+.nx-hero { background:linear-gradient(115deg,#eaf1ff,#f8fbff); border:1px solid #d6e3ff; border-radius:18px; padding:22px 25px; margin-bottom:18px; }
+.nx-hero h2 { color:#173b80; margin:0 0 5px; }
+.nx-hero p { color:#52627a; margin:0; }
+.nx-kicker { color:#2563eb; font-size:11px; font-weight:800; letter-spacing:1.5px; }
+.nx-card { background:#fff; border:1px solid #dbe3ee; border-radius:16px; padding:22px; }
+div[data-baseweb="input"]>div,div[data-baseweb="textarea"]>div { background:#fff!important; border:1px solid #cbd5e1!important; border-radius:9px!important; }
+input,textarea { color:#172033!important; -webkit-text-fill-color:#172033!important; }
+input::placeholder { color:#94a3b8!important; }
+.stButton>button,.stFormSubmitButton>button { background:#2563eb!important; color:white!important; border:1px solid #2563eb!important; border-radius:9px!important; min-height:42px; font-weight:700!important; }
+.stButton>button p,.stFormSubmitButton>button p { color:white!important; }
+[data-testid="stMetric"] { background:#fff; border:1px solid #dbe3ee; border-radius:13px; padding:13px 15px; }
+.nx-footer { text-align:center; color:#94a3b8; font-size:12px; padding-top:10px; }
 </style>
 """, unsafe_allow_html=True)
+
 
 # -------------------------- DATABASE -------------------------
 
@@ -190,7 +102,6 @@ def initialize_database():
             )
         """)
 
-        # Safe additive migration for older NEXUS/LOGSHIELD databases.
         user_cols = table_columns(conn, "users")
         if "is_active" not in user_cols:
             conn.execute("ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
@@ -203,6 +114,15 @@ def initialize_database():
             CREATE INDEX IF NOT EXISTS idx_events_time
             ON security_events(timestamp)
         """)
+
+    # Create the CSV with headings if it does not exist or is empty.
+    csv_headers = [
+        "timestamp", "username", "source_ip",
+        "event_type", "status", "risk_level", "details"
+    ]
+    if not CSV_LOG_PATH.exists() or CSV_LOG_PATH.stat().st_size == 0:
+        with open(CSV_LOG_PATH, "w", newline="", encoding="utf-8") as file:
+            csv.writer(file).writerow(csv_headers)
 
 
 def now_text():
@@ -223,10 +143,8 @@ def check_password(password, stored_hash):
         if algorithm != "pbkdf2_sha256":
             return False
         actual = hashlib.pbkdf2_hmac(
-            "sha256",
-            password.encode("utf-8"),
-            bytes.fromhex(salt_hex),
-            int(iterations),
+            "sha256", password.encode("utf-8"),
+            bytes.fromhex(salt_hex), int(iterations)
         ).hex()
         return hmac.compare_digest(actual, expected)
     except (ValueError, TypeError, AttributeError):
@@ -234,22 +152,25 @@ def check_password(password, stored_hash):
 
 
 def log_event(username, event_type, status, risk, details):
-    """Write NEXUS events into the same event table LOGSHIELD reads."""
+    """Record each event in the database and append it to sample_logs.csv."""
+    timestamp = now_text()
+    source_ip = "Not available"
+
+    # Existing LOGSHIELD database logging.
     with db_connection() as conn:
         cols = table_columns(conn, "security_events")
         values = {
-            "timestamp": now_text(),
+            "timestamp": timestamp,
             "username": username,
-            # Streamlit does not reliably expose a visitor's real IP.
-            "source_ip": "Not available",
+            "source_ip": source_ip,
             "event_type": event_type,
             "status": status,
             "risk_level": risk,
             "details": "NEXUS: " + details,
         }
-        # LOGSHIELD v5 adds this column; older databases may not have it.
         if "source" in cols:
             values["source"] = "NEXUS"
+
         insert_cols = [key for key in values if key in cols]
         placeholders = ", ".join("?" for _ in insert_cols)
         names = ", ".join(insert_cols)
@@ -258,40 +179,57 @@ def log_event(username, event_type, status, risk, details):
             [values[key] for key in insert_cols],
         )
 
+    # Append a new row to the CSV log file.
+    csv_headers = [
+        "timestamp", "username", "source_ip",
+        "event_type", "status", "risk_level", "details"
+    ]
+    file_is_empty = (
+        not CSV_LOG_PATH.exists() or CSV_LOG_PATH.stat().st_size == 0
+    )
+    with open(CSV_LOG_PATH, "a", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=csv_headers)
+        if file_is_empty:
+            writer.writeheader()
+        writer.writerow({
+            "timestamp": timestamp,
+            "username": username,
+            "source_ip": source_ip,
+            "event_type": event_type,
+            "status": status,
+            "risk_level": risk,
+            "details": details,
+        })
 
-def total_users():
-    with db_connection() as conn:
-        return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+
+def validate_username(username):
+    username = username.strip().lower()
+    if not re.fullmatch(r"[a-z0-9_.-]{3,24}", username):
+        return None, "Username 3–24 characters ka ho. Letters, numbers, dot, dash ya underscore use karein."
+    return username, None
 
 
 def admin_exists():
     with db_connection() as conn:
         return conn.execute(
-            "SELECT 1 FROM users WHERE role = 'Admin' LIMIT 1"
+            "SELECT 1 FROM users WHERE role='Admin' LIMIT 1"
         ).fetchone() is not None
 
 
 def create_first_admin(username, password):
     username = username.strip().lower()
     with db_connection() as conn:
-        existing = conn.execute(
-            "SELECT 1 FROM users WHERE role = 'Admin' LIMIT 1"
-        ).fetchone()
-        if existing:
+        if conn.execute(
+            "SELECT 1 FROM users WHERE role='Admin' LIMIT 1"
+        ).fetchone():
             return False, "Admin account pehle se mojood hai."
         conn.execute("""
-            INSERT INTO users (username, password_hash, role, created_at, is_active)
-            VALUES (?, ?, 'Admin', ?, 1)
+            INSERT INTO users (username,password_hash,role,created_at,is_active)
+            VALUES (?,?,'Admin',?,1)
         """, (username, password_hash(password), now_text()))
-    log_event(username, "ADMIN_SETUP", "SUCCESS", "LOW", "Initial administrator account created")
+    log_event(username, "ADMIN_SETUP", "SUCCESS", "LOW",
+              "Initial administrator account created")
     return True, "Admin account create ho gaya. Ab login karein."
-
-
-def validate_username(username):
-    username = username.strip().lower()
-    if not re.fullmatch(r"[a-z0-9_.-]{3,24}", username):
-        return None, "Username 3–24 characters ka ho. Sirf letters, numbers, dot, dash ya underscore use karein."
-    return username, None
 
 
 def register_user(username, password, confirm):
@@ -302,15 +240,18 @@ def register_user(username, password, confirm):
         return False, "Password kam az kam 8 characters ka hona chahiye."
     if password != confirm:
         return False, "Dono passwords match nahi karte."
+
     with db_connection() as conn:
         try:
             conn.execute("""
-                INSERT INTO users (username, password_hash, role, created_at, is_active)
-                VALUES (?, ?, 'Student', ?, 1)
+                INSERT INTO users (username,password_hash,role,created_at,is_active)
+                VALUES (?,?,'Student',?,1)
             """, (clean_username, password_hash(password), now_text()))
         except sqlite3.IntegrityError:
             return False, "Ye username pehle se mojood hai."
-    log_event(clean_username, "REGISTER", "SUCCESS", "LOW", "New student account registered")
+
+    log_event(clean_username, "REGISTER", "SUCCESS", "LOW",
+              "New student account registered")
     return True, "Account successfully create ho gaya. Ab login kar sakte hain."
 
 
@@ -319,14 +260,14 @@ def lock_status(username):
     with db_connection() as conn:
         count = conn.execute("""
             SELECT COUNT(*) FROM login_attempts
-            WHERE username = ? AND status = 'FAILED' AND attempted_at > ?
+            WHERE username=? AND status='FAILED' AND attempted_at>?
         """, (username, cutoff)).fetchone()[0]
     return count >= MAX_FAILED_ATTEMPTS, count
 
 
 def authenticate(username, password):
     clean_username = username.strip().lower()
-    locked, attempts = lock_status(clean_username)
+    locked, _ = lock_status(clean_username)
     if locked:
         log_event(clean_username, "LOGIN_BLOCKED", "FAILED", "HIGH",
                   "Login blocked after repeated failed attempts")
@@ -334,27 +275,29 @@ def authenticate(username, password):
 
     with db_connection() as conn:
         user = conn.execute("""
-            SELECT id, username, password_hash, role, is_active
-            FROM users WHERE username = ?
+            SELECT id,username,password_hash,role,is_active
+            FROM users WHERE username=?
         """, (clean_username,)).fetchone()
 
     if user is None or not check_password(password, user["password_hash"]):
         with db_connection() as conn:
             conn.execute("""
-                INSERT INTO login_attempts (username, attempted_at, status)
-                VALUES (?, ?, 'FAILED')
+                INSERT INTO login_attempts (username,attempted_at,status)
+                VALUES (?,?,'FAILED')
             """, (clean_username, now_text()))
-        log_event(clean_username, "LOGIN", "FAILED", "MEDIUM", "Invalid login credentials")
+        log_event(clean_username, "LOGIN", "FAILED", "MEDIUM",
+                  "Invalid login credentials")
         return False, "Username ya password incorrect hai.", None
 
     if not user["is_active"]:
-        log_event(clean_username, "LOGIN", "FAILED", "HIGH", "Disabled account attempted login")
+        log_event(clean_username, "LOGIN", "FAILED", "HIGH",
+                  "Disabled account attempted login")
         return False, "Ye account administrator ne disable kiya hua hai.", None
 
     with db_connection() as conn:
         conn.execute("""
-            INSERT INTO login_attempts (username, attempted_at, status)
-            VALUES (?, ?, 'SUCCESS')
+            INSERT INTO login_attempts (username,attempted_at,status)
+            VALUES (?,?,'SUCCESS')
         """, (clean_username, now_text()))
     log_event(clean_username, "LOGIN", "SUCCESS", "LOW", "Successful login")
     return True, "Login successful", user
@@ -367,13 +310,13 @@ def change_password(username, old_password, new_password, confirm_password):
         return False, "New passwords match nahi karte."
     with db_connection() as conn:
         row = conn.execute(
-            "SELECT password_hash FROM users WHERE username = ?", (username,)
+            "SELECT password_hash FROM users WHERE username=?", (username,)
         ).fetchone()
         if not row or not check_password(old_password, row["password_hash"]):
             return False, "Current password incorrect hai."
         conn.execute(
-            "UPDATE users SET password_hash = ? WHERE username = ?",
-            (password_hash(new_password), username),
+            "UPDATE users SET password_hash=? WHERE username=?",
+            (password_hash(new_password), username)
         )
     log_event(username, "PASSWORD_CHANGE", "SUCCESS", "LOW", "Password changed")
     return True, "Password successfully update ho gaya."
@@ -382,15 +325,15 @@ def change_password(username, old_password, new_password, confirm_password):
 def load_user_stats(username):
     with db_connection() as conn:
         total = conn.execute(
-            "SELECT COUNT(*) FROM security_events WHERE username = ?", (username,)
+            "SELECT COUNT(*) FROM security_events WHERE username=?", (username,)
         ).fetchone()[0]
         successful = conn.execute("""
             SELECT COUNT(*) FROM security_events
-            WHERE username = ? AND event_type = 'LOGIN' AND status = 'SUCCESS'
+            WHERE username=? AND event_type='LOGIN' AND status='SUCCESS'
         """, (username,)).fetchone()[0]
         failed = conn.execute("""
             SELECT COUNT(*) FROM security_events
-            WHERE username = ? AND event_type = 'LOGIN' AND status = 'FAILED'
+            WHERE username=? AND event_type='LOGIN' AND status='FAILED'
         """, (username,)).fetchone()[0]
     return total, successful, failed
 
@@ -398,18 +341,17 @@ def load_user_stats(username):
 def admin_data():
     with db_connection() as conn:
         users = conn.execute("""
-            SELECT id, username, role, created_at, is_active
+            SELECT id,username,role,created_at,is_active
             FROM users ORDER BY created_at DESC
         """).fetchall()
         events = conn.execute("""
-            SELECT timestamp, username, event_type, status, risk_level, details
+            SELECT timestamp,username,event_type,status,risk_level,details
             FROM security_events ORDER BY id DESC LIMIT 100
         """).fetchall()
         counts = conn.execute("""
-            SELECT
-                COUNT(*) AS total,
-                SUM(CASE WHEN status = 'FAILED' THEN 1 ELSE 0 END) AS failed,
-                SUM(CASE WHEN status = 'SUCCESS' THEN 1 ELSE 0 END) AS successful
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN status='FAILED' THEN 1 ELSE 0 END) AS failed,
+                   SUM(CASE WHEN status='SUCCESS' THEN 1 ELSE 0 END) AS successful
             FROM security_events
         """).fetchone()
     return users, events, counts
@@ -418,12 +360,12 @@ def admin_data():
 def set_user_active(user_id, active):
     with db_connection() as conn:
         conn.execute(
-            "UPDATE users SET is_active = ? WHERE id = ? AND role != 'Admin'",
-            (1 if active else 0, user_id),
+            "UPDATE users SET is_active=? WHERE id=? AND role!='Admin'",
+            (1 if active else 0, user_id)
         )
 
 
-# ------------------------- STARTUP ---------------------------
+# --------------------------- STARTUP -------------------------
 
 initialize_database()
 
@@ -434,12 +376,10 @@ if "nx_username" not in st.session_state:
 if "nx_role" not in st.session_state:
     st.session_state.nx_role = ""
 
-# --------------------------- HEADER --------------------------
-
 st.markdown('<div class="nx-brand">NEXUS</div>', unsafe_allow_html=True)
 st.markdown(
     '<div class="nx-subtitle">CYBER LOGIN PORTAL&nbsp; • &nbsp;SECURE ACCESS SYSTEM</div>',
-    unsafe_allow_html=True,
+    unsafe_allow_html=True
 )
 
 # --------------------- FIRST ADMIN SETUP ---------------------
@@ -449,14 +389,16 @@ if not admin_exists():
     <div class="nx-hero">
       <div class="nx-kicker">FIRST-TIME SETUP</div>
       <h2>Create your administrator account</h2>
-      <p>For security, NEXUS no longer uses a public default admin password.</p>
+      <p>For security, NEXUS does not use a public default admin password.</p>
     </div>
     """, unsafe_allow_html=True)
+
     with st.form("first_admin_form"):
         admin_name = st.text_input("Admin username", placeholder="e.g. nexusadmin")
         admin_pass = st.text_input("Create admin password", type="password")
         admin_confirm = st.text_input("Confirm admin password", type="password")
         setup_submit = st.form_submit_button("CREATE ADMIN ACCOUNT", use_container_width=True)
+
     if setup_submit:
         clean, err = validate_username(admin_name)
         if err:
@@ -483,7 +425,7 @@ elif st.session_state.authenticated:
     <div class="nx-hero">
       <div class="nx-kicker">AUTHENTICATED SESSION</div>
       <h2>Welcome back, {username}</h2>
-      <p>Your NEXUS account is active. Security events are recorded for LOGSHIELD analysis.</p>
+      <p>Your NEXUS account is active. Security events are recorded.</p>
     </div>
     """, unsafe_allow_html=True)
 
@@ -496,16 +438,18 @@ elif st.session_state.authenticated:
         m4.metric("Failed events", counts["failed"] or 0)
 
         dashboard_tab, users_tab, events_tab, password_tab = st.tabs([
-            "📊 Admin Overview", "👥 User Management", "🛡️ Security Events", "🔑 Change Password"
+            "📊 Admin Overview", "👥 User Management",
+            "🛡️ Security Events", "🔑 Change Password"
         ])
 
         with dashboard_tab:
             st.subheader("System overview")
-            st.caption("Recent security activity recorded in the shared local database.")
             if events:
                 import pandas as pd
-                df = pd.DataFrame([dict(row) for row in events])
-                st.dataframe(df.head(15), use_container_width=True, hide_index=True)
+                st.dataframe(
+                    pd.DataFrame([dict(row) for row in events]).head(15),
+                    use_container_width=True, hide_index=True
+                )
             else:
                 st.info("Abhi koi security event record nahi hua.")
 
@@ -514,19 +458,20 @@ elif st.session_state.authenticated:
             if users:
                 import pandas as pd
                 user_df = pd.DataFrame([dict(row) for row in users])
-                user_df["account_status"] = user_df["is_active"].map({1: "Active", 0: "Disabled"})
+                user_df["account_status"] = user_df["is_active"].map({1:"Active", 0:"Disabled"})
                 st.dataframe(
-                    user_df[["id", "username", "role", "created_at", "account_status"]],
-                    use_container_width=True,
-                    hide_index=True,
+                    user_df[["id","username","role","created_at","account_status"]],
+                    use_container_width=True, hide_index=True
                 )
                 st.divider()
-                st.markdown("**Enable or disable a student account**")
                 student_users = [u for u in users if u["role"] != "Admin"]
                 if student_users:
-                    choices = {f'{u["username"]} ({"Active" if u["is_active"] else "Disabled"})': u for u in student_users}
-                    selected_label = st.selectbox("Select student", list(choices.keys()))
-                    selected_user = choices[selected_label]
+                    choices = {
+                        f'{u["username"]} ({"Active" if u["is_active"] else "Disabled"})': u
+                        for u in student_users
+                    }
+                    selected = st.selectbox("Select student", list(choices.keys()))
+                    selected_user = choices[selected]
                     if selected_user["is_active"]:
                         if st.button("DISABLE SELECTED ACCOUNT"):
                             set_user_active(selected_user["id"], False)
@@ -552,15 +497,21 @@ elif st.session_state.authenticated:
                 import pandas as pd
                 event_df = pd.DataFrame([dict(row) for row in events])
                 st.dataframe(event_df, use_container_width=True, hide_index=True)
-                csv_data = event_df.to_csv(index=False).encode("utf-8")
                 st.download_button(
-                    "⬇️ Download events CSV",
-                    data=csv_data,
+                    "⬇️ Download database events CSV",
+                    data=event_df.to_csv(index=False).encode("utf-8"),
                     file_name="nexus_security_events.csv",
-                    mime="text/csv",
+                    mime="text/csv"
                 )
-            else:
-                st.info("No events recorded yet.")
+            # Download the actual appended sample_logs.csv from this app instance.
+            if CSV_LOG_PATH.exists():
+                st.download_button(
+                    "⬇️ Download sample_logs.csv",
+                    data=CSV_LOG_PATH.read_bytes(),
+                    file_name="sample_logs.csv",
+                    mime="text/csv"
+                )
+            st.caption("CSV log is stored on the NEXUS app server. Download it here to keep a copy.")
 
         with password_tab:
             st.subheader("Update administrator password")
@@ -587,7 +538,6 @@ elif st.session_state.authenticated:
             st.write("**Role:**", role)
             st.write("**Account status:** Active")
             st.success("Your account is authenticated.")
-            st.info("Your login activity is recorded by NEXUS for LOGSHIELD security analysis.")
         with password_tab:
             st.subheader("Change your password")
             with st.form("student_change_password"):
@@ -628,6 +578,7 @@ else:
             login_username = st.text_input("Username", placeholder="Enter your username")
             login_password = st.text_input("Password", type="password", placeholder="Enter your password")
             login_submit = st.form_submit_button("AUTHENTICATE", use_container_width=True)
+
         if login_submit:
             clean, err = validate_username(login_username)
             if err:
@@ -657,6 +608,7 @@ else:
             new_password = st.text_input("Create password", type="password")
             confirm_password = st.text_input("Confirm password", type="password")
             register_submit = st.form_submit_button("CREATE ACCOUNT", use_container_width=True)
+
         if register_submit:
             ok, message = register_user(new_username, new_password, confirm_password)
             if ok:
@@ -669,5 +621,5 @@ else:
 st.divider()
 st.markdown(
     '<div class="nx-footer">NEXUS × LOGSHIELD · CYBER SECURITY PROJECT · Secure authentication demo</div>',
-    unsafe_allow_html=True,
+    unsafe_allow_html=True
 )
