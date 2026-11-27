@@ -1,0 +1,8 @@
+timestamp,username,source_ip,event_type,status,risk_level,details,source
+2026-11-28T04:00:28,admin,,LOGIN,SUCCESS,LOW,NEXUS: Successful login,NEXUS
+2026-11-28T04:01:45,admin,,LOGOUT,SUCCESS,LOW,NEXUS: User logged out,NEXUS
+2026-11-28T04:01:57,adda,,LOGIN,FAILED,MEDIUM,NEXUS: Invalid login credentials,NEXUS
+2026-11-28T04:02:07,adda,,LOGIN,FAILED,MEDIUM,NEXUS: Invalid login credentials,NEXUS
+2026-11-28T04:02:10,adda,,LOGIN,FAILED,MEDIUM,NEXUS: Invalid login credentials,NEXUS
+2026-11-28T04:02:10,adda,,LOGIN,FAILED,MEDIUM,NEXUS: Invalid login credentials,NEXUS
+2026-11-28T04:02:33,admin,,LOGIN,SUCCESS,LOW,NEXUS: Successful login,NEXUS
